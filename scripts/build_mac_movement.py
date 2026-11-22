@@ -28,6 +28,7 @@ P1SIDE, P1SIDE_CLOCK, P2SIDE, P2SIDE_CLOCK, P1SIDE_NEW, P2SIDE_NEW = [DIAG+x for
 P1AIR_USED, P2AIR_USED = DIAG+107, DIAG+108
 P1DOWN, P2DOWN, P1FAST, P2FAST = [DIAG+x for x in range(109,113)]
 P1STUN, P2STUN, P1LAUNCH, P2LAUNCH = [DIAG+x for x in range(113,117)]
+HITSTOP = DIAG+117  # Shared PAL ticks remaining before either fighter advances.
 FAST_FALL_VELOCITY = -0x500  # PAL Sinbad, translated to local positive-up coordinates
 # Original geometric training target and attack pose; no upstream artwork.
 DUMMY = (0x0ff0,0x1ff8,0x1ff8,0x0ff0,0x03c0,0x0ff0,0x1ff8,0x3ffc,
@@ -76,7 +77,7 @@ def wait_shift(e, name, timeout_target='wait_vbl'):
     e.label(name+'_done')
     e.put(bytes.fromhex('103900eff5fe'))
 
-def build(jumping=False,combat=False,two_player=False,title=False,initial_damage=0,native_movement=None,native_p2=False,native_jab=None,native_air=None,fast_fall=False,side_dash=False,side_throw=False):
+def build(jumping=False,combat=False,two_player=False,title=False,initial_damage=0,native_movement=None,native_p2=False,native_jab=None,native_air=None,fast_fall=False,side_dash=False,side_throw=False,hitstop=False):
     if combat and not jumping:
         raise ValueError('combat experiment requires jumping')
     if two_player and not combat:
@@ -106,8 +107,14 @@ def build(jumping=False,combat=False,two_player=False,title=False,initial_damage
         raise ValueError('side dash requires the fast-fall title')
     if side_throw and not side_dash:
         raise ValueError('side throws require the moving side tilt')
+    if hitstop and not side_throw:
+        raise ValueError('hitstop requires side throws')
 
     def require_control(prefix,stun,blocked='pace'):
+        if hitstop:
+            e.if_byte(HITSTOP,0,prefix+'_unfrozen')
+            e.jump(blocked)
+            e.label(prefix+'_unfrozen')
         if side_throw:
             e.if_byte(stun,0,prefix+'_control')
             e.jump(blocked)
@@ -131,7 +138,11 @@ def build(jumping=False,combat=False,two_player=False,title=False,initial_damage
         e.setword(400,jvel)
         # Use local airborne integration after the short-hop decision.
         # A thrown fighter has no jump takeoff or short-hop event.
-        e.put(move_byte(13,stun)+move_byte(2,jstate)+move_byte(8,jclock))
+        side_stun = 13
+        e.put(move_byte(side_stun,stun)+move_byte(2,jstate)+move_byte(8,jclock))
+        if hitstop:
+            # The source caps floor(hitstun/2) at 16. A trade sets one shared timer.
+            e.put(move_byte(min(side_stun//2,16),HITSTOP))
         for addr in (pending,fast,side,sideclock,sidenew,aclock,jab,jabnew):
             e.put(move_byte(0,addr))
         e.label(prefix+'_done')
@@ -355,6 +366,7 @@ def build(jumping=False,combat=False,two_player=False,title=False,initial_damage
         e.put(move_byte(0,DIAG+off))
     if native_jab is not None:
         for off in range(90,117 if side_throw else 113 if fast_fall else 109):e.put(move_byte(0,DIAG+off))
+    if hitstop:e.put(move_byte(0,HITSTOP))
     e.setword(0x8000,POS)   # 128 pixels from the left edge of the movement area
     if combat:
         e.put(move_byte(1,FACING))
@@ -571,6 +583,11 @@ def build(jumping=False,combat=False,two_player=False,title=False,initial_damage
     e.put(bytes.fromhex('5239')+be32(PHASE))
     e.if_byte(PHASE,6,'skip')
     e.word('5279',TICKS)
+    if hitstop:
+        e.if_byte(HITSTOP,0,'advance_fighters')
+        e.put(bytes.fromhex('5339')+be32(HITSTOP)) # SUBQ.B #1,HITSTOP
+        e.jump('wait_vbl') # The completed impact image stays on screen.
+        e.label('advance_fighters')
     if native_jab is not None:
         side_jump_cut('p1_side_jump',P1SIDE,P1SIDE_CLOCK,P1SIDE_NEW,ACLOCK,ABUTTON,
                       HELD_MASK,JBUTTON,JSTATE,JCLOCK,JCOUNT)

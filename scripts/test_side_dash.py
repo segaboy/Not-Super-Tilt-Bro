@@ -23,7 +23,9 @@ def main():
     parser.add_argument('--gif',action='store_true',help='save the two captured P1-right sequences as a gameplay GIF')
     parser.add_argument('--stationary-rom',type=Path,help='compare identical input against the preceding title build')
     parser.add_argument('--side-throw',action='store_true',help='check defender launch, hitstun and recovery')
+    parser.add_argument('--hitstop',action='store_true',help='check shared six-tick pause at a side-throw impact')
     args = parser.parse_args()
+    if args.hitstop and not args.side_throw:parser.error('--hitstop requires --side-throw')
     exe,rom = (p.resolve(strict=True) for p in (args.boothush,args.rom))
     out = args.output.resolve()
     out.mkdir(parents=True,exist_ok=False)
@@ -32,7 +34,8 @@ def main():
     def capture(name,events,index,vbls,selected=rom):
         frames,witness = out/(name+'.pbmseq'),out/(name+'.keys')
         thrown = args.side_throw and selected==rom
-        size = 117 if thrown else 113
+        freezes = thrown and args.hitstop
+        size = 118 if freezes else 117 if thrown else 113
         cmd = [str(exe),'--machine','mac128k','--rom',str(selected),'--cycles','15000000',
                '--timeout-ms','20000','--mouse-button','2000000:1','--mouse-button','2400000:0',
                '--capture-memory',f'0xb00:{size}','--capture-series',str(frames),'--keyboard-witness',str(witness)]
@@ -56,7 +59,8 @@ def main():
             mem=bytes.fromhex(sample['memory']['bytes'])
             assert len(mem)==size and mem[73]==2
             state=decode({'memory':{'bytes':mem[:58].hex()}})
-            pixels(blob[sample['offset']:sample['offset']+sample['length']],state)
+            image=blob[sample['offset']:sample['offset']+sample['length']]
+            pixels(image,state)
             vel=14 if index==0 else 88
             side=101+2*index
             rows.append(dict(frame=sample['frame'],phase=state['phase'],side=mem[side],
@@ -75,7 +79,26 @@ def main():
                                 defender_vy=int.from_bytes(mem[offset+2:offset+4],'big',signed=True),
                                 defender_height=int.from_bytes(mem[offset+4:offset+6],'big'),
                                 defender_air=mem[offset],defender_attack=mem[44 if index==0 else 32])
+            if freezes:
+                # Gameplay can still poll key edges and advance the PAL pacing phase.
+                # Positions, velocities, attacks, damage, jump and stun must hold.
+                fighters=(mem[14:18]+mem[24:30]+mem[31:33]+mem[34:40]+mem[42:43]+mem[44:45]+
+                          mem[46:49]+mem[50:56]+mem[57:58]+mem[88:100]+mem[101:109]+mem[111:117])
+                rows[-1].update(hitstop=mem[117],fighters=fighters.hex(),screen=digest(image),
+                                defender_buttons=[mem[offset+6],mem[45 if index==0 else 33]])
         return rows
+
+    def check_hitstop(rows,expected):
+        if not args.hitstop:return
+        active=[s for s in rows if s['hitstop']]
+        if not expected:
+            assert not active
+            return
+        assert [s['hitstop'] for s in active if s['phase']!=5]==[6,5,4,3,2,1]
+        for old,new in zip(rows,rows[1:]):
+            if old['hitstop']:
+                assert new['hitstop']==old['hitstop']-int(old['phase']!=5)
+                assert (new['fighters'],new['screen'])==(old['fighters'],old['screen'])
 
     results={}
     for index,positive,negative,attack in ((0,0,1,3),(1,4,5,6)):
@@ -89,6 +112,9 @@ def main():
             name=f'p{index+1}_'+('right' if sign>0 else 'left')
             rows = capture(name+'-start',events,index,range(37,69))
             rows += capture(name+'-end',events,index,range(69,101))
+            if toward and args.hitstop:
+                rows += capture(name+'-recovery',events,index,range(101,111))
+            check_hitstop(rows,toward)
             active=[s for s in rows if s['side']]
             assert {s['side'] for s in active}=={1,2,3}
             assert active[0]['speed']==sign*256 and active[0]['side']==1
@@ -102,7 +128,7 @@ def main():
                 if not old['side']:continue
                 v=old['speed']
                 x=old['x']
-                if old['phase']!=5:
+                if old['phase']!=5 and not old.get('hitstop'):
                     if not old['fresh'] and old['clock']!=1:
                         v=(sign*max(0,sign*v-96) if old['side']==3 else
                            sign*min(682,sign*v+64) if v else 0)
@@ -121,7 +147,7 @@ def main():
                     assert (launch['defender_vx'],launch['defender_vy'],launch['defender_stun'])==(sign*800,400,13)
                     for old,new in zip(rows,rows[1:]):
                         if old['defender_stun']==0:continue
-                        paced=old['phase']!=5
+                        paced=old['phase']!=5 and not old.get('hitstop')
                         vx=old['defender_vx']
                         vy=old['defender_vy']
                         h=old['defender_height']
@@ -138,8 +164,12 @@ def main():
                     defender_jump,defender_attack=(7,6) if index==0 else (2,3)
                     during=[(8500000,defender_jump,1),(8700000,defender_attack,1),
                             (8900000,defender_jump,0),(9100000,defender_attack,0)]
-                    fresh=[(11000000,defender_jump,1)]
+                    fresh=[(11800000 if args.hitstop else 11000000,defender_jump,1)]
                     observed=capture(name+'-interruption',sorted(events+during+fresh),index,range(64,96))
+                    if args.hitstop:
+                        assert any(s['hitstop'] and s['defender_buttons']==[1,1] for s in observed)
+                        for old,new in zip(observed,observed[1:]):
+                            if old['hitstop']:assert new['fighters']==old['fighters'] and new['screen']==old['screen']
                     assert any(s['defender_stun'] and s['defender_air']==0 for s in observed)
                     assert all(s['defender_jump_count']==0 and s['defender_attack']==0 for s in observed if s['frame']<84)
                     assert any(s['defender_jump_count']==1 and s['defender_air']==2 for s in observed)
@@ -147,6 +177,7 @@ def main():
                     close=5 if index==0 else 0
                     jab=[(3500000,close,1),(4200000,close,0),(4700000,attack,1),(5100000,attack,0)]
                     jab_rows=capture(name+'-jab',jab,index,range(37,69))
+                    check_hitstop(jab_rows,False)
                     assert jab_rows[-1]['hits']==1 and jab_rows[-1]['damage']==2
                     assert all(s['defender_stun']==s['defender_height']==0 for s in jab_rows)
                     results[name+'-jab']={'events':jab,'rows':jab_rows}
@@ -156,8 +187,9 @@ def main():
                     assert prior[-1]['hits']==0 and prior[-1]['damage']==0
                     results[name]['stationary_sha256']=digest(args.stationary_rom.read_bytes())
                 jump=2 if index==0 else 7
-                jump_events=events+[(10300000,jump,1)]
-                cancel=capture(name+'-jump',jump_events,index,range(69,101))
+                jump_events=events+[(11300000 if args.hitstop else 10300000,jump,1)]
+                start=75 if args.hitstop else 69
+                cancel=capture(name+'-jump',jump_events,index,range(start,start+32))
                 entry=next((old,new) for old,new in zip(cancel,cancel[1:]) if old['side']==3 and new['jump']==1)
                 assert entry[0]['clock']<14 and entry[1]['side']==0
                 assert cancel[-1]['jump_count']==1 and any(s['jump']==2 for s in cancel)
@@ -166,6 +198,7 @@ def main():
         trade=[(3200000,1,1),(3250000,4,1),(6250000,1,0),(6300000,4,0),
                (6430000,0,1),(6440000,5,1),(7050000,3,1),(7051000,6,1)]
         rows=capture('trade',trade,0,range(69,101))
+        check_hitstop(rows,True)
         impacts=[s for s in rows if s['own_stun']==s['defender_stun']==13]
         assert impacts and all((s['speed'],s['defender_vx'],s['own_vy'],s['defender_vy'])==
                                (-800,800,400,400) for s in impacts)

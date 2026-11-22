@@ -152,3 +152,7 @@ The [side-tilt impact](side-throw-evidence.md) uses the pinned Sinbad
 custom hit routine's fixed force vector and damage, the PAL hitstun formula,
 and the thrown state's use of neutral air friction during hitstun. The
 port's two-player trade and trajectory tests use original keyboard schedules.
+
+The Macintosh title's [side-tilt hitstop](side-hitstop.md) also adapts the
+pinned source's shared impact countdown and suspension of fighter updates.
+The timing bridge, input events and framebuffer checks are original port work.

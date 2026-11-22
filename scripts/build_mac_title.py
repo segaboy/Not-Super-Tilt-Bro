@@ -8,7 +8,10 @@ docs/mouse-title-evidence.md. No hardware or physical input claim is made.
 """
 import argparse
 import hashlib
+import os
 from pathlib import Path
+import subprocess
+import tempfile
 from build_mac_probe import DIAG, SCREEN, be16, be32, move_byte
 
 X,Y=DIAG+64,DIAG+66
@@ -173,20 +176,52 @@ def emit_title(e,wait_shift):
     emit_pointer_subroutine(e)
     e.label('title_done')
 
+def build_gameplay_components(tools):
+    """Link the three freestanding C routines into their assigned ROM slots."""
+    tools=tools.resolve(strict=True)
+    gcc=tools/'m68k-unknown-elf-gcc.exe'
+    objcopy=tools/'m68k-unknown-elf-objcopy.exe'
+    guest=Path(__file__).resolve().parents[1]/'guest'
+    env=os.environ.copy()
+    env['PATH']=str(tools)+os.pathsep+env.get('PATH','')
+    components=[]
+    with tempfile.TemporaryDirectory() as directory:
+        for source,entry,address in (('sinbad_ground','sinbad_movement_step','40e000'),
+                                     ('sinbad_jab_chain','nstb_jab_begin','40e200'),
+                                     ('sinbad_aerial','sinbad_aerial_step','40e400')):
+            elf=Path(directory)/(source+'.elf')
+            binary=elf.with_suffix('.bin')
+            subprocess.run([gcc,'-mcpu=68000','-Wa,-m68000','-std=c11','-Os','-ffreestanding','-fno-builtin',
+                            '-fno-pic','-fno-pie','-fno-stack-protector','-fno-unwind-tables',
+                            '-fno-asynchronous-unwind-tables','-Wall','-Wextra','-Werror','-nostdlib','-no-pie',
+                            '-Wl,--build-id=none','-Wl,-Ttext=0x'+address,'-Wl,--entry='+entry,
+                            guest/(source+'.c'),'-o',elf],check=True,env=env)
+            subprocess.run([objcopy,'-O','binary',elf,binary],check=True,env=env)
+            components.append(binary.read_bytes())
+    return components
+
+
 def main():
     from build_mac_movement import build
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--output',required=True,type=Path)
-    p.add_argument('--fast-fall',nargs=3,type=Path,metavar=('MOVEMENT','JAB','AIR'),
+    inputs=p.add_mutually_exclusive_group()
+    inputs.add_argument('--gameplay-from-source',type=Path,metavar='M68K_BIN',
+                        help='build the current hitstop title directly with the qualified Windows m68k toolchain')
+    inputs.add_argument('--fast-fall',nargs=3,type=Path,metavar=('MOVEMENT','JAB','AIR'),
                    help='build the fast-fall title using the qualified native component binaries')
     p.add_argument('--side-dash',action='store_true',help='enable Sinbad side-tilt movement on the corrected ground build')
     p.add_argument('--side-throw',action='store_true',help='also apply the side tilt launch impulse and hitstun')
+    p.add_argument('--hitstop',action='store_true',help='hold both fighters on a successful side-tilt impact')
     a=p.parse_args()
     options={}
-    if a.side_dash and not a.fast_fall:p.error('--side-dash requires --fast-fall MOVEMENT JAB AIR')
+    if a.gameplay_from_source:a.hitstop=a.side_throw=a.side_dash=True
+    if a.side_dash and not (a.fast_fall or a.gameplay_from_source):p.error('--side-dash requires --fast-fall MOVEMENT JAB AIR')
     if a.side_throw and not a.side_dash:p.error('--side-throw requires --side-dash')
-    if a.fast_fall:
-        movement,jab,air=(path.read_bytes() for path in a.fast_fall)
+    if a.hitstop and not a.side_throw:p.error('--hitstop requires --side-throw')
+    if a.fast_fall or a.gameplay_from_source:
+        movement,jab,air=(build_gameplay_components(a.gameplay_from_source) if a.gameplay_from_source else
+                          (path.read_bytes() for path in a.fast_fall))
         # The native jab entry offsets are specific to the qualified component.
         supported_ground=('a65c5fa382bee316b916cd6c6af52c4a2591496aa762c346e784e7a8bca7d25c',GROUND_CONTROL_SHA)
         if (hashlib.sha256(movement).hexdigest() not in supported_ground or
@@ -196,7 +231,7 @@ def main():
         if a.side_dash and hashlib.sha256(movement).hexdigest()!=GROUND_CONTROL_SHA:
             p.error('--side-dash requires the corrected ground component')
         options=dict(native_movement=movement,native_p2=True,native_jab=(jab,0,22),
-                     native_air=air,fast_fall=True,side_dash=a.side_dash,side_throw=a.side_throw)
+                     native_air=air,fast_fall=True,side_dash=a.side_dash,side_throw=a.side_throw,hitstop=a.hitstop)
     data,size=build(jumping=True,combat=True,two_player=True,title=True,**options)
     a.output.parent.mkdir(parents=True,exist_ok=True)
     with a.output.open('xb') as stream:stream.write(data)
