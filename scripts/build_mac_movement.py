@@ -77,7 +77,7 @@ def wait_shift(e, name, timeout_target='wait_vbl'):
     e.label(name+'_done')
     e.put(bytes.fromhex('103900eff5fe'))
 
-def build(jumping=False,combat=False,two_player=False,title=False,initial_damage=0,native_movement=None,native_p2=False,native_jab=None,native_air=None,fast_fall=False,side_dash=False,side_throw=False,hitstop=False):
+def build(jumping=False,combat=False,two_player=False,title=False,initial_damage=0,native_movement=None,native_p2=False,native_jab=None,native_air=None,fast_fall=False,side_dash=False,side_throw=False,hitstop=False,ledge_stop=False):
     if combat and not jumping:
         raise ValueError('combat experiment requires jumping')
     if two_player and not combat:
@@ -109,6 +109,17 @@ def build(jumping=False,combat=False,two_player=False,title=False,initial_damage
         raise ValueError('side throws require the moving side tilt')
     if hitstop and not side_throw:
         raise ValueError('hitstop requires side throws')
+    if ledge_stop and not side_dash:
+        raise ValueError('side-tilt ledge stops require side dashes')
+
+    def edge_position(prefix,side,velocity,edge,inset,store):
+        if ledge_stop:
+            e.if_byte(side,0,prefix+'_ordinary')
+            e.setword(0,velocity)
+            e.put(bytes.fromhex('303c')+be16(edge+inset))
+            e.jump(store)
+            e.label(prefix+'_ordinary')
+        e.put(bytes.fromhex('303c')+be16(edge))
 
     def require_control(prefix,stun,blocked='pace'):
         if hitstop:
@@ -691,10 +702,10 @@ def build(jumping=False,combat=False,two_player=False,title=False,initial_damage
     e.cond(0x63,'clamp_max') # BHI (inverse BLS)
     e.jump('store_pos')
     e.label('clamp_min')
-    e.put(bytes.fromhex('303c1000'))
+    edge_position('p1_left_edge',P1SIDE,VEL,0x1000,6*256,'store_pos')
     e.jump('store_pos')
     e.label('clamp_max')
-    e.put(bytes.fromhex('303ce000'))
+    edge_position('p1_right_edge',P1SIDE,VEL,0xe000,-6*256,'store_pos')
     e.label('store_pos')
     e.word('33c0',POS)
     if two_player:
@@ -737,7 +748,7 @@ def build(jumping=False,combat=False,two_player=False,title=False,initial_damage
         e.cond(0x63,'p2_clamp_right')
         e.jump('p2_store')
         e.label('p2_clamp_right')
-        e.put(bytes.fromhex('303ce000'))
+        edge_position('p2_right_edge',P2SIDE,P2VEL,0xe000,-6*256,'p2_store')
         e.jump('p2_store')
         e.label('p2_tick_left')
         e.word('3039',P2POS)
@@ -746,7 +757,7 @@ def build(jumping=False,combat=False,two_player=False,title=False,initial_damage
         e.cond(0x64,'p2_clamp_left')
         e.jump('p2_store')
         e.label('p2_clamp_left')
-        e.put(bytes.fromhex('303c1000'))
+        edge_position('p2_left_edge',P2SIDE,P2VEL,0x1000,6*256,'p2_store')
         e.label('p2_store')
         e.word('33c0',P2POS)
         e.label('p2_tick_done')

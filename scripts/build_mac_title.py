@@ -207,15 +207,17 @@ def main():
     p.add_argument('--output',required=True,type=Path)
     inputs=p.add_mutually_exclusive_group()
     inputs.add_argument('--gameplay-from-source',type=Path,metavar='M68K_BIN',
-                        help='build the current hitstop title directly with the qualified Windows m68k toolchain')
+                        help='build the current gameplay title directly with the qualified Windows m68k toolchain')
     inputs.add_argument('--fast-fall',nargs=3,type=Path,metavar=('MOVEMENT','JAB','AIR'),
                    help='build the fast-fall title using the qualified native component binaries')
     p.add_argument('--side-dash',action='store_true',help='enable Sinbad side-tilt movement on the corrected ground build')
     p.add_argument('--side-throw',action='store_true',help='also apply the side tilt launch impulse and hitstun')
     p.add_argument('--hitstop',action='store_true',help='hold both fighters on a successful side-tilt impact')
+    p.add_argument('--ledge-stop',action='store_true',help='stop a grounded side tilt six pixels inside a crossed arena edge')
     a=p.parse_args()
     options={}
-    if a.gameplay_from_source:a.hitstop=a.side_throw=a.side_dash=True
+    if a.gameplay_from_source:a.ledge_stop=a.hitstop=a.side_throw=a.side_dash=True
+    if a.ledge_stop and not a.side_dash:p.error('--ledge-stop requires --side-dash')
     if a.side_dash and not (a.fast_fall or a.gameplay_from_source):p.error('--side-dash requires --fast-fall MOVEMENT JAB AIR')
     if a.side_throw and not a.side_dash:p.error('--side-throw requires --side-dash')
     if a.hitstop and not a.side_throw:p.error('--hitstop requires --side-throw')
@@ -231,7 +233,8 @@ def main():
         if a.side_dash and hashlib.sha256(movement).hexdigest()!=GROUND_CONTROL_SHA:
             p.error('--side-dash requires the corrected ground component')
         options=dict(native_movement=movement,native_p2=True,native_jab=(jab,0,22),
-                     native_air=air,fast_fall=True,side_dash=a.side_dash,side_throw=a.side_throw,hitstop=a.hitstop)
+                     native_air=air,fast_fall=True,side_dash=a.side_dash,side_throw=a.side_throw,hitstop=a.hitstop,
+                     ledge_stop=a.ledge_stop)
     data,size=build(jumping=True,combat=True,two_player=True,title=True,**options)
     a.output.parent.mkdir(parents=True,exist_ok=True)
     with a.output.open('xb') as stream:stream.write(data)

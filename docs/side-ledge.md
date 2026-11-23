@@ -1,0 +1,49 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Copyright (C) 2026 Dean Howell. -->
+# Sinbad's side tilt stops at the ledge
+
+A side tilt that crosses either end of the local floor now drops its
+horizontal speed to zero and places the fighter six pixels inside the edge.
+The move's windup, strike and recovery timers continue. Holding the original
+direction cannot restart the dash before recovery finishes.
+
+The source character registers the same offground routine for all three
+side-tilt states. That routine cancels horizontal momentum and restores
+the fighter to an inset ledge position. This Mac adaptation uses the
+prototype's fixed floor edges at x=16 and x=224. Moving platforms and
+falling off a stage remain outside this slice.
+[Character states](https://github.com/sgadrat/super-tilt-bro/blob/b132fd25add46f816e04be64c434386743b84b8b/game-mod/characters/sinbad/sinbad.json#L14465-L14496)
+and [ledge behavior](https://github.com/sgadrat/super-tilt-bro/blob/b132fd25add46f816e04be64c434386743b84b8b/game-mod/characters/sinbad/states.asm#L449-L650).
+
+## Reproduce
+
+Set `$tools` to the directory containing the Windows-hosted
+`m68k-unknown-elf-gcc.exe` and `$bh` to the BootHush executable. Use
+fresh output paths.
+
+```powershell
+python -B scripts/build_mac_title.py --gameplay-from-source $tools --output out/ledge.rom
+python -B scripts/test_side_dash.py --ledge-stop --hitstop --side-throw --boothush $bh --rom out/ledge.rom --output out/ledge-check
+```
+
+| Fighter | Edge crossed | Stop VBL | Resting x |
+| --- | --- | ---: | ---: |
+| P1 | Left | 92 | 22 |
+| P1 | Right | 82 | 218 |
+| P2 | Left | 114 | 22 |
+| P2 | Right | 58 | 218 |
+
+All four runs held the direction key through the edge crossing and checked
+the fighter's position, speed and rendered frame. The previous ROM held P1
+at x=16 with outward speed -682/256 pixels per tick on VBLs 92 and 96 under
+the same input. On the new ROM P1 held x=22 with speed zero.
+
+The 15-case suite checked 628 framebuffers and associated guest states
+on BootHush. The 65,536-byte ROM SHA-256 is
+`4b1a61a0b99fed4e4818bad45f445eee0b5baf5aac5448e34e1feed323ad103e`,
+the BootHush executable SHA-256 is
+`20c4e0e49372554e43c1409704ff51b54aca7f285cb93685dc5bb6c808905569`,
+and the report SHA-256 is
+`af1243bddc9b5baa74a752e710c489db9856b6d04e4e77cd7b64ae6358a6d99e`.
+These observations cover modeled Macintosh execution. Physical Mac and
+source-matched NES measurements remain open. [Source license](../third_party/super-tilt-bro-LICENSE.txt)

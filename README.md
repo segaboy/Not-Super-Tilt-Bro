@@ -4,12 +4,14 @@ Not Super Tilt Bro is an experimental port of [Super Tilt Bro](https://github.co
 
 **Status: research and feasibility. An opt-in native Mac ROM now starts with a mouse-driven title and enters a keyboard-driven two-character slice with movement, jumping, prototype jabs and damage indicators; there is no playable game yet.** Input, timing, collision, gravity and placeholder art remain experimental, and the reviewed upstream game has not been built and run from its identified source revision. Fast modeled mouse motion can be missed. See [mouse-title evidence](docs/mouse-title-evidence.md), [two-character evidence](docs/two-character-evidence.md), [jab evidence](docs/jab-training-evidence.md), [jump evidence](docs/jump-slice-evidence.md) and [movement evidence](docs/movement-evidence.md).
 
-**Current gameplay build** `out/hitstop-title-20261122.rom`. Hold a direction
-and press attack to dash into a side tilt. On impact, both fighters freeze for
+**Current gameplay build** `out/ledge-title-20261123.rom`. Hold a direction
+and press attack to dash into a side tilt. If the dash would carry a fighter
+off the floor, they stop six pixels inside the edge. On impact with an
+opponent, both fighters freeze for
 six gameplay ticks before the defender flies backward and upward. A hit deals
 one damage, and both fighters can land the move simultaneously. The title also
-supports fast falls, aerial jumps and recovery jumps. [Build the ROM from source
-and replay the impact in BootHush](docs/side-hitstop.md).
+supports fast falls, aerial jumps and recovery jumps. [Build the ROM and
+replay the four ledge stops in BootHush](docs/side-ledge.md).
 
 A [Windows-compiled 68000 C movement component](docs/windows-native-c-evidence.md)
 also runs in an opt-in title ROM: mouse Start leads to keyboard-driven

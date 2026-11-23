@@ -24,6 +24,7 @@ def main():
     parser.add_argument('--stationary-rom',type=Path,help='compare identical input against the preceding title build')
     parser.add_argument('--side-throw',action='store_true',help='check defender launch, hitstun and recovery')
     parser.add_argument('--hitstop',action='store_true',help='check shared six-tick pause at a side-throw impact')
+    parser.add_argument('--ledge-stop',action='store_true',help='check the side-tilt stop at both arena edges for both fighters')
     args = parser.parse_args()
     if args.hitstop and not args.side_throw:parser.error('--hitstop requires --side-throw')
     exe,rom = (p.resolve(strict=True) for p in (args.boothush,args.rom))
@@ -36,7 +37,8 @@ def main():
         thrown = args.side_throw and selected==rom
         freezes = thrown and args.hitstop
         size = 118 if freezes else 117 if thrown else 113
-        cmd = [str(exe),'--machine','mac128k','--rom',str(selected),'--cycles','15000000',
+        cycles=max(15000000,(vbls[-1]+2)*131000)
+        cmd = [str(exe),'--machine','mac128k','--rom',str(selected),'--cycles',str(cycles),
                '--timeout-ms','20000','--mouse-button','2000000:1','--mouse-button','2400000:0',
                '--capture-memory',f'0xb00:{size}','--capture-series',str(frames),'--keyboard-witness',str(witness)]
         for frame in vbls:cmd += ['--capture-vbl',str(frame)]
@@ -122,7 +124,8 @@ def main():
             assert max(sign*s['speed'] for s in active)==682
             windup_x=active[0]['x']
             recovered=next(s for s in active if s['side']==3 and s['speed']==0)
-            assert (recovered['x']-windup_x)*sign > 50*256
+            ledge_x=(218 if sign>0 else 22)*256
+            assert (recovered['x']-windup_x)*sign > 50*256 or (args.ledge_stop and recovered['x']==ledge_x)
             checked=0
             for old,new in zip(rows,rows[1:]):
                 if not old['side']:continue
@@ -132,7 +135,11 @@ def main():
                     if not old['fresh'] and old['clock']!=1:
                         v=(sign*max(0,sign*v-96) if old['side']==3 else
                            sign*min(682,sign*v+64) if v else 0)
-                    x=max(0x1000,min(0xe000,x+v))
+                    x+=v
+                    if args.ledge_stop and not 0x1000<=x<=0xe000:
+                        x,v=ledge_x,0
+                    else:
+                        x=max(0x1000,min(0xe000,x))
                 assert (new['speed'],new['x'])==(v,x),(name,old,new)
                 checked+=1
             after=[s for s in rows if s['frame']>active[-1]['frame']]
@@ -194,6 +201,23 @@ def main():
                 assert entry[0]['clock']<14 and entry[1]['side']==0
                 assert cancel[-1]['jump_count']==1 and any(s['jump']==2 for s in cancel)
                 results[name+'-jump']={'events':jump_events,'rows':cancel}
+    if args.ledge_stop:
+        # Approach the ledge under normal running and start the move a short
+        # distance inside the floor. Leave direction held through the impact.
+        for index,key,attack,when,edge,inside in (
+                (0,1,3,9700000,16,22), (0,0,3,8400000,224,218),
+                (1,5,6,12300000,16,22), (1,4,6,5400000,224,218)):
+            events=[(3150000,key,1),(when,attack,1),(when+400000,attack,0)]
+            name=f"p{index+1}-ledge-{edge}"
+            start=when//130000+3
+            rows=capture(name,events,index,range(start,start+32))
+            stopped=next(i for i in range(1,len(rows)) if rows[i-1]['speed'] and
+                         rows[i]['side'] and (rows[i]['x'],rows[i]['speed'])==(inside*256,0))
+            assert abs(rows[stopped-1]['x']-edge*256)<=682
+            assert (rows[stopped-1]['speed']<0)==(edge==16)
+            held=[s for s in rows[stopped:] if s['side']]
+            assert len(held)>=4 and all((s['x'],s['speed'])==(inside*256,0) for s in held)
+            results[name]={'events':events,'stop_vbl':rows[stopped]['frame'],'rows':rows}
     if args.side_throw:
         trade=[(3200000,1,1),(3250000,4,1),(6250000,1,0),(6300000,4,0),
                (6430000,0,1),(6440000,5,1),(7050000,3,1),(7051000,6,1)]
