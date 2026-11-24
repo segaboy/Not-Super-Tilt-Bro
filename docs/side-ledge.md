@@ -47,3 +47,11 @@ and the report SHA-256 is
 `af1243bddc9b5baa74a752e710c489db9856b6d04e4e77cd7b64ae6358a6d99e`.
 These observations cover modeled Macintosh execution. Physical Mac and
 source-matched NES measurements remain open. [Source license](../third_party/super-tilt-bro-LICENSE.txt)
+
+On November 24, the same ROM passed all 15 cases on BootHush commit
+`4912e92b0c2d8f78a5b73da28334f36eb1435f47`, which adds an optional
+Macintosh transfer observer. With the observer disabled for gameplay,
+all 628 captured frames matched the prior run byte-for-byte, and all
+compared gameplay states matched. BootHush executable SHA-256
+`9615e7142b3e5e78a71090302dac8d8b09c638d21881f0d7c81677d2e27228a6`.
+Report SHA-256 `13fa0607682f102537b2402f9b95001d8a7fff595517e41d58f052f41e0ecac6`.
