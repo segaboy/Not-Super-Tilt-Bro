@@ -55,3 +55,15 @@ all 628 captured frames matched the prior run byte-for-byte, and all
 compared gameplay states matched. BootHush executable SHA-256
 `9615e7142b3e5e78a71090302dac8d8b09c638d21881f0d7c81677d2e27228a6`.
 Report SHA-256 `13fa0607682f102537b2402f9b95001d8a7fff595517e41d58f052f41e0ecac6`.
+
+On November 28, BootHush's optional write observer confirmed the
+mouse-driven title transition in this ROM. After a press scheduled at
+cycle 2,000,000, the ROM changed the state byte at `$0B49` from 1
+(title ready) to 4 (accepted press) between cycles 2,000,864 and
+2,000,884. The observer counted exactly one byte write. An idle title
+remained in state 1 through three million cycles. Run
+`scripts/test_title_state_write.py --boothush EXE --rom ROM` to repeat it.
+All 628 gameplay rows across the 15 ledge, throw and hitstop cases also
+matched the November 24 run. BootHush revision
+`9f9b3e1b6f378af537406fba4e63067fd315ee6a`, gameplay report SHA-256
+`9232e612cb0ca2427ef3f001cb4fb9e9cfe621d2e8f2be018e60422f128b34cf`.
