@@ -44,7 +44,28 @@ def run(args):
             after["memory"]["bytes"] != "04" or trace["steps"] != 1 or trace["writes_dropped"] or
             trace["writes"] != [{"step": 1, "address": STATE, "width": 1}]):
         raise ValueError("Expected one byte write at the accepted title press")
+    filtered = observe(args.boothush, args.rom, [*options, '--mac-transfer-memory', f'{STATE}:1'])
+    filtered_trace = filtered.pop('mac_transfer')
+    unfiltered = dict(after)
+    unfiltered.pop('mac_transfer')
+    if (filtered != unfiltered or filtered_trace.pop('memory_filter') != dict(address=STATE,length=1)
+            or filtered_trace != trace):
+        raise ValueError('Filtering the title byte changed execution or its exact write history')
+    # Observe a longer window across the accepted press: unrelated polling and
+    # stack traffic must not evict the title-state write from its 32-event ring.
+    ready = observe(args.boothush, args.rom, ['--until', f'{STATE}:1:1'])
+    longer = observe(args.boothush, args.rom, [*click, '--until-pc', str(pc+len(store)),
+        '--mac-transfer-origin', str(ready['cycles']), '--mac-transfer-writes', '1',
+        '--mac-transfer-memory', f'{STATE}:1'])
+    history = longer['mac_transfer']
+    if (ready['status'] != 'condition_met' or longer['status'] != 'condition_met' or
+            longer['cycles'] != after['cycles'] or longer['memory']['bytes'] != '04' or
+            history['writes_dropped'] or len(history['writes']) != 1 or
+            history['writes'][0] != dict(step=history['steps'],address=STATE,width=1)):
+        raise ValueError('Expected exactly one title-state write in the complete ready-to-press window')
     print(json.dumps(dict(status="pass", rom_sha256=identity, state_address=STATE,
+                          executable_sha256=hashlib.sha256(args.boothush.read_bytes()).hexdigest(),
+                          ready_cycle=ready['cycles'], filtered_steps=history['steps'],
                           before_cycle=before["cycles"], after_cycle=after["cycles"])))
 
 

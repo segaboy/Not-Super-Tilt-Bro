@@ -67,3 +67,22 @@ All 628 gameplay rows across the 15 ledge, throw and hitstop cases also
 matched the November 24 run. BootHush revision
 `9f9b3e1b6f378af537406fba4e63067fd315ee6a`, gameplay report SHA-256
 `9232e612cb0ca2427ef3f001cb4fb9e9cfe621d2e8f2be018e60422f128b34cf`.
+
+On December 11, the title-state test also qualified BootHush's address-filtered
+transfer history. The exact one-instruction observation matches the unfiltered
+result. A second window starts at title readiness (cycle 495,984) and spans
+114,838 CPU steps through cycle 2,000,884. Its independent 32-event write ring
+retains exactly the one state-byte store at $0B49, with no matching writes
+dropped. Polling and stack accesses do not evict that store. This is an observer
+integration improvement; the gameplay ROM remains byte-identical.
+
+With BootHush executable SHA-256
+`b1bc722406ee0fb0d4eb62721f7d823a25fa37bee61b60e9c5a0c1287481a489`,
+all 15 ledge, throw and hitstop scenarios passed again (628 checked frames).
+Gameplay report SHA-256:
+`1314965ee18518475e795b13934e9c3ae083f12517925850e27ef6a96578a501`.
+The fresh Windows compiler build reproduces the ROM hash above. Evidence is
+retained under `ports-20261211-a/tilt-gameplay` in the external task-output
+directory. Run the title test as above using a BootHush build with
+`--mac-transfer-memory`; the gameplay command remains unchanged. These are
+BootHush-only software checks, with no new NES or physical validation.
